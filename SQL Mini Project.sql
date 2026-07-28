@@ -34,10 +34,10 @@ FROM payment;
 --Count films, Find average rental rate, Find longest movie, Find shortest movie, Find average movie length
 SELECT 
 	COUNT(*) AS total_films,
-	AVG(rental_rate) AS avg_rental_rate,
 	MAX(length) AS longest_film,
 	MIN(length) AS shortest_film,
-	AVG(length) AS avg_length
+	ROUND(AVG(rental_rate),2) AS avg_rental_rate,
+	ROUND(AVG(length),2) AS avg_length
 FROM film;
 
 --Aggregate Functions + WHERE Clause
@@ -336,6 +336,30 @@ JOIN film AS f
 GROUP BY f.title
 ORDER BY rental_count DESC;
 
+--Actors with the most films and their category of films (e.g., Action, Comedy, Drama)
+SELECT 
+	a.actor_id,
+	a.first_name,
+	a.last_name,
+	c.name AS category_name,
+	COUNT(f.film_id) AS total_films	
+FROM actor AS a
+JOIN film_actor AS fa	
+	ON a.actor_id = fa.actor_id
+JOIN film AS f	
+	ON fa.film_id = f.film_id
+JOIN film_category AS fc
+	ON f.film_id = fc.film_id
+JOIN category AS c
+	ON fc.category_id = c.category_id
+GROUP BY 
+	a.actor_id,
+	a.first_name,
+	a.last_name,
+	c.name
+ORDER BY total_films DESC;
+
+
 --Which customers have never made a payment?
 SELECT 
 	c.customer_id, 
@@ -368,3 +392,129 @@ HAVING SUM(p.amount) > (
 	) AS sub
 )
 ORDER BY total_spent DESC;
+
+--CASE Statements 
+--Classify payments as: High (≥ 7), Low (< 7)
+SELECT
+    CASE
+        WHEN amount >= 7 THEN 'High'
+        ELSE 'Low'
+    END AS payment_level,
+    COUNT(*) AS total_payments
+FROM payment
+GROUP BY payment_level;
+
+--Classify payments as: High (≥ 7), Low (< 7)
+SELECT
+	payment_id,
+	amount,
+    	CASE
+        	WHEN amount >= 7 THEN 'High'
+        	ELSE 'Low'
+    	END AS payment_level
+FROM payment
+;
+
+--Classify movies as: Long (≥ 120 minutes), Short (< 120 minutes)
+SELECT
+	film_id,
+	title,
+	length,
+		CASE
+			WHEN length >= 120 THEN 'Long'
+			ELSE 'Short'
+		END AS movie_watch_time
+FROM film;
+
+--Classify rental rates as: Premium (≥ 4), Standard (≥ 2), Budget (< 2)
+SELECT
+	film_id,
+	title,
+	rental_rate,
+		CASE
+			WHEN rental_rate >= 4 THEN 'Premium'
+			WHEN rental_rate >= 2 THEN 'Standard'
+			ELSE 'Budget'
+		END AS movie_category
+FROM film;
+
+--Classify customers based on total spending: VIP (≥ 170), Premium (≥ 130), Regular (< 130)
+SELECT
+    c.customer_id,
+	c.first_name,
+	c.last_name,
+	COUNT(*) AS total_payments,
+    SUM(p.amount) AS total_spent,
+   		CASE
+        	WHEN SUM(p.amount) >= 170 THEN 'VIP'
+        	WHEN SUM(p.amount) >= 130 THEN 'Premium'
+        	ELSE 'Regular'
+    	END AS customer_type
+FROM customer AS c
+JOIN payment AS p 
+ON c.customer_id = p.customer_id
+GROUP BY 
+	c.customer_id, 
+	c.first_name, 
+	c.last_name
+ORDER BY total_spent DESC;
+
+--Find the percentage of late returns for each movie genre	
+SELECT 
+    c.name AS genre,
+    COUNT(r.rental_id) AS total_rentals,
+    SUM(CASE WHEN EXTRACT(DAY FROM (r.return_date - r.rental_date)) > f.rental_duration THEN 1 ELSE 0 END) AS late_rentals,
+    ROUND(
+        100.0 * SUM(CASE WHEN EXTRACT(DAY FROM (r.return_date - r.rental_date)) > f.rental_duration THEN 1 ELSE 0 END) 
+        / COUNT(r.rental_id), 2
+    ) AS late_return_rate_percentage
+FROM rental r
+JOIN inventory i ON r.inventory_id = i.inventory_id
+JOIN film f ON i.film_id = f.film_id
+JOIN film_category fc ON f.film_id = fc.film_id
+JOIN category c ON fc.category_id = c.category_id
+WHERE r.return_date IS NOT NULL  -- Exclude active rentals that haven't been returned yet
+GROUP BY c.name
+ORDER BY late_return_rate_percentage DESC;
+
+--CTEs
+--(Common Table Expressions) to find churned customers based on their last rental date 
+
+WITH customer_latest_rental AS (
+    -- Find the last time each customer rented a movie
+    SELECT 
+        customer_id,
+        MAX(rental_date) AS last_rental_date
+    FROM rental
+    GROUP BY customer_id
+),
+anchor_date AS (
+    -- Find the latest rental date in the entire dataset
+    SELECT MAX(rental_date) AS max_date FROM rental
+)
+SELECT 
+    COUNT(CASE WHEN last_rental_date < max_date - INTERVAL '10 days' THEN 1 END) AS churned_10_days,
+    COUNT(CASE WHEN last_rental_date < max_date - INTERVAL '20 days' THEN 1 END) AS churned_20_days,
+    COUNT(CASE WHEN last_rental_date < max_date - INTERVAL '30 days' THEN 1 END) AS churned_30_days
+FROM customer_latest_rental, anchor_date;
+
+--Classify payments into categories based on their total amount and count the number of customers in each category
+WITH categorized_payments AS (
+    SELECT 
+        payment_id,
+        SUM(amount) AS total_amount, 
+        CASE
+            WHEN SUM(amount) >= 7 THEN 'High Value'
+            WHEN SUM(amount) >= 4 THEN 'Medium Value'
+            ELSE 'Low Value'
+        END AS payment_category
+    FROM payment
+    GROUP BY payment_id
+)
+SELECT 
+    payment_category,
+    COUNT(payment_id) AS customer_count
+FROM categorized_payments
+GROUP BY payment_category;
+
+
