@@ -1,400 +1,379 @@
---5 Most Important Aggregate Functions: COUNT, SUM, AVG, MAX, MIN.
+/* =============================================================================
+   SQL MINI PROJECT: PAGILA DVD RENTAL DATABASE
+   Database : pagila (PostgreSQL)
 
---Total number of films
-SELECT COUNT(*) AS total_films 
+   CONTENTS
+   1.  Aggregate Functions
+   2.  Aggregates with WHERE
+   3.  GROUP BY, ORDER BY and LIMIT
+   4.  HAVING
+   5.  Joins and Anti-Joins
+   6.  Subqueries
+   7.  CASE Statements
+   8.  CTEs (Common Table Expressions)
+   9.  Mini Project: Customer Spending Report
+   ============================================================================= */
+
+
+/* =============================================================================
+   1. AGGREGATE FUNCTIONS
+   The five core functions: COUNT, SUM, AVG, MAX, MIN
+   ============================================================================= */
+
+-- 1.1 Film summary: total films, longest, shortest, average length, average rental rate, highest rental rate
+SELECT
+    COUNT(*)                     AS total_films,
+    MAX(length)                  AS longest_film,
+    MIN(length)                  AS shortest_film,
+    ROUND(AVG(length), 2)        AS avg_length,
+    ROUND(AVG(rental_rate), 2)   AS avg_rental_rate,
+    MAX(rental_rate)             AS highest_rental_rate
 FROM film;
 
---Average movie length
-SELECT AVG(length) AS avg_movie_length
-FROM film;
---Find the highest rental rate
-SELECT MAX(rental_rate) AS highest_rental_rate
-FROM film;
-
---Total revenue earned
-SELECT SUM(amount) AS total_revenue
+-- 1.2 Payment summary: total payments, total revenue, average, highest and lowest payment
+SELECT
+    COUNT(*)                AS total_payments,
+    SUM(amount)             AS total_revenue,
+    ROUND(AVG(amount), 2)   AS avg_payment,
+    MAX(amount)             AS max_payment,
+    MIN(amount)             AS min_payment
 FROM payment;
 
---Average customer payment
-SELECT AVG(amount) AS avg_payment
-FROM payment;
 
---Highest payment made
-SELECT MAX(amount) AS highest_payment
-FROM payment;
---Count all payments, Find total revenue, Find average payment, Find highest payment, Find lowest payment
-SELECT	
-	COUNT(*) AS total_payments,
-	SUM(amount) AS total_revenue,
-	AVG(amount) AS avg_payment,
-	MAX(amount) AS max_payment,
-	MIN(amount) AS min_payment
-FROM payment;
+/* =============================================================================
+   2. AGGREGATES WITH WHERE
+   ============================================================================= */
 
---Count films, Find average rental rate, Find longest movie, Find shortest movie, Find average movie length
-SELECT 
-	COUNT(*) AS total_films,
-	MAX(length) AS longest_film,
-	MIN(length) AS shortest_film,
-	ROUND(AVG(rental_rate),2) AS avg_rental_rate,
-	ROUND(AVG(length),2) AS avg_length
-FROM film;
-
---Aggregate Functions + WHERE Clause
---Find average payments above 4
+-- 2.1 Average of payments above 4
 SELECT AVG(amount) AS avg_amount
-FROM payment 
+FROM payment
 WHERE amount > 4;
 
---Count payments above 5
-SELECT COUNT(*)
+-- 2.2 Number of payments above 5
+SELECT COUNT(*) AS payments_above_5
 FROM payment
 WHERE amount > 5;
 
---Count PG-rated movies
-
-SELECT COUNT(*)
+-- 2.3 Number of PG-rated films
+SELECT COUNT(*) AS pg_films
 FROM film
 WHERE rating = 'PG';
 
 
---GROUP BY Clause, ORDER BY Clause, LIMIT Clause
---Cheapest movie rental
-SELECT 
-	film_id, 
-	title, 
-	MIN (rental_rate) AS cheapest_reantal_rate
-FROM film
-GROUP BY film_id
-ORDER BY cheapest_reantal_rate;
+/* =============================================================================
+   3. GROUP BY, ORDER BY AND LIMIT
+   ============================================================================= */
 
---Total spending by each customer 
-SELECT 
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	SUM(p.amount) AS total_spent
+-- 3.1 Ten cheapest films to rent
+SELECT
+    film_id,
+    title,
+    rental_rate
+FROM film
+ORDER BY rental_rate ASC, title
+LIMIT 10;
+
+-- 3.2 Total spending per customer
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    SUM(p.amount) AS total_spent
 FROM payment AS p
 JOIN customer AS c
-	ON p.customer_id = c.customer_id
-JOIN rental AS r
-	ON p.rental_id = r.rental_id
-GROUP BY 
-	p.customer_id,
-	c.first_name,
-	c.last_name
-ORDER BY total_spent DESC;	
+    ON p.customer_id = c.customer_id
+GROUP BY
+    c.customer_id,
+    c.first_name,
+    c.last_name
+ORDER BY total_spent DESC;
 
---Find the 10 most popular movies (the ones with the most rentals)
-SELECT 
-	f.title, 
-	COUNT(r.rental_id) AS rental_count			
+-- 3.3 Number of payments and average payment per customer
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    COUNT(*)                AS total_payments,
+    ROUND(AVG(p.amount), 2) AS avg_payment
+FROM payment AS p
+JOIN customer AS c
+    ON p.customer_id = c.customer_id
+GROUP BY
+    c.customer_id,
+    c.first_name,
+    c.last_name
+ORDER BY total_payments DESC;
+
+-- 3.4 Ten most active customers (most rentals)
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    COUNT(r.rental_id) AS total_rentals
 FROM rental AS r
-JOIN inventory AS i 
-	ON r.inventory_id = i.inventory_id		
-JOIN film AS f 	
-	ON i.film_id = f.film_id
+JOIN customer AS c
+    ON r.customer_id = c.customer_id
+GROUP BY
+    c.customer_id,
+    c.first_name,
+    c.last_name
+ORDER BY total_rentals DESC
+LIMIT 10;
+
+-- 3.5 Ten most popular films (most rentals)
+SELECT
+    f.title,
+    COUNT(r.rental_id) AS rental_count
+FROM rental AS r
+JOIN inventory AS i
+    ON r.inventory_id = i.inventory_id
+JOIN film AS f
+    ON i.film_id = f.film_id
 GROUP BY f.title
 ORDER BY rental_count DESC
 LIMIT 10;
 
---Find the least 10 popular movies (the ones with the fewest rentals)
+-- 3.6 Ten least popular films (fewest rentals)
 SELECT
-	f.title,
-	COUNT(r.rental_id) AS rental_count
+    f.title,
+    COUNT(r.rental_id) AS rental_count
 FROM rental AS r
-JOIN inventory AS i 
-	ON r.inventory_id = i.inventory_id
-JOIN film AS f 
-	ON i.film_id = f.film_id
+JOIN inventory AS i
+    ON r.inventory_id = i.inventory_id
+JOIN film AS f
+    ON i.film_id = f.film_id
 GROUP BY f.title
 ORDER BY rental_count ASC
 LIMIT 10;
 
---How many payments has each customer made?
+-- 3.7 Number of films per rating
 SELECT
-    p.customer_id, 
-	c.first_name,
-	c.last_name,
-    COUNT(*) AS total_payments
-FROM payment AS p
-JOIN customer AS c
-	ON p.customer_id = c.customer_id
-JOIN rental AS r
-	ON p.rental_id = r.rental_id	
-GROUP BY 
-	p.customer_id,
-	c.first_name,
-	c.last_name
-ORDER BY total_payments DESC;
-
---AVG payment amount by customer
-SELECT	
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	AVG(amount) AS avg_payment
-FROM payment AS p
-JOIN customer AS c
-	ON p.customer_id = c.customer_id
-GROUP BY 
-	p.customer_id,
-	c.first_name,
-	c.last_name
-ORDER BY avg_payment DESC;
-
---Count films per rating
-SELECT 
-	rating, 
-	COUNT(*) AS total_films	
+    rating,
+    COUNT(*) AS total_films
 FROM film
 GROUP BY rating
 ORDER BY total_films DESC;
 
---Count films per category
-SELECT	
-	c.name AS category_name, 
-	COUNT(*) AS total_films
-FROM film AS f
-JOIN film_category AS fc 
-	ON f.film_id = fc.film_id
-JOIN category AS c 
-	ON fc.category_id = c.category_id
-GROUP BY c.name
-HAVING COUNT(*) > 100
-ORDER BY total_films DESC;
-
---Category with most revenue
+-- 3.8 Average length and average rental rate per rating
 SELECT
-	c.name AS category_name,
-	SUM(p.amount) AS total_revenue	
-FROM payment AS p
-JOIN rental AS r
-	ON p.rental_id = r.rental_id	
-JOIN inventory AS i
-	ON r.inventory_id = i.inventory_id		
-JOIN film_category AS fc
-	ON i.film_id = fc.film_id 
-JOIN category AS c
-	ON fc.category_id = c.category_id
-GROUP BY c.name
-ORDER BY total_revenue DESC;
-
---Average movie length per rating
-SELECT 
-	rating, 
-	AVG(length) AS avg_length	
+    rating,
+    ROUND(AVG(length), 2)       AS avg_length,
+    ROUND(AVG(rental_rate), 2)  AS avg_rental_rate
 FROM film
-GROUP BY rating	
+GROUP BY rating
 ORDER BY avg_length DESC;
 
---Average rental rate per rating
-SELECT 
-	rating, 
-	AVG(rental_rate) AS avg_rental_rate
-FROM film
-GROUP BY rating
-ORDER BY avg_rental_rate DESC;
-
---Count movies by rental rate
-SELECT 
-	rental_rate, 
-	COUNT(*) AS total_films
+-- 3.9 Number of films per rental rate
+SELECT
+    rental_rate,
+    COUNT(*) AS total_films
 FROM film
 GROUP BY rental_rate
 ORDER BY total_films DESC;
 
---Count rentals per customer
-SELECT 
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	COUNT(*) AS total_rentals
-FROM payment AS p
-JOIN customer AS c
-	ON p.customer_id = c.customer_id
-JOIN rental AS r
-	ON p.rental_id = r.rental_id
-GROUP BY
-	p.customer_id,
-	c.first_name,
-	c.last_name
-ORDER BY total_rentals DESC;	
+-- 3.10 Number of films per category
+SELECT
+    c.name AS category_name,
+    COUNT(*) AS total_films
+FROM film AS f
+JOIN film_category AS fc
+    ON f.film_id = fc.film_id
+JOIN category AS c
+    ON fc.category_id = c.category_id
+GROUP BY c.name
+ORDER BY total_films DESC;
 
---Count rentals per staff member
-SELECT 
-	s.staff_id, 
-	s.first_name,
-	s.last_name,
-	COUNT(*) AS total_rentals
+-- 3.11 Revenue per category (highest first)
+SELECT
+    c.name AS category_name,
+    SUM(p.amount) AS total_revenue
 FROM payment AS p
-JOIN staff AS s
-	ON p.staff_id = s.staff_id
 JOIN rental AS r
-	ON p.rental_id = r.rental_id
+    ON p.rental_id = r.rental_id
+JOIN inventory AS i
+    ON r.inventory_id = i.inventory_id
+JOIN film_category AS fc
+    ON i.film_id = fc.film_id
+JOIN category AS c
+    ON fc.category_id = c.category_id
+GROUP BY c.name
+ORDER BY total_revenue DESC;
+
+-- 3.12 Number of rentals handled by each staff member
+SELECT
+    s.staff_id,
+    s.first_name,
+    s.last_name,
+    COUNT(r.rental_id) AS total_rentals
+FROM rental AS r
+JOIN staff AS s
+    ON r.staff_id = s.staff_id
 GROUP BY
-	s.staff_id,
-	s.first_name,
-	s.last_name
+    s.staff_id,
+    s.first_name,
+    s.last_name
 ORDER BY total_rentals DESC;
 
---Show most active customers
-SELECT 
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	COUNT(*) AS total_rentals
-FROM payment AS p
-JOIN customer AS c
-	ON p.customer_id = c.customer_id
-JOIN rental AS r
-	ON p.rental_id = r.rental_id
-GROUP BY
-	p.customer_id,
-	c.first_name,
-	c.last_name
-ORDER BY total_rentals DESC
-LIMIT 10;	
 
---HAVING Clause. 
---Find high-value customers who spent over $150
-SELECT 
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	SUM(p.amount) AS total_spent
+/* =============================================================================
+   4. HAVING
+   Filters applied to grouped results
+   ============================================================================= */
+
+-- 4.1 High-value customers: total spending above 150 (top 10)
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    SUM(p.amount) AS total_spent
 FROM payment AS p
 JOIN customer AS c
-	ON p.customer_id = c.customer_id
-GROUP BY 
-	p.customer_id,
-	c.first_name,
-	c.last_name
+    ON p.customer_id = c.customer_id
+GROUP BY
+    c.customer_id,
+    c.first_name,
+    c.last_name
 HAVING SUM(p.amount) > 150
 ORDER BY total_spent DESC
 LIMIT 10;
 
---Customers with more than 25 payments
-SELECT 
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	COUNT(*) AS total_payments	
+-- 4.2 Customers with more than 25 payments
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    COUNT(*) AS total_payments
 FROM payment AS p
 JOIN customer AS c
-	ON p.customer_id = c.customer_id
+    ON p.customer_id = c.customer_id
 GROUP BY
-	p.customer_id,
-	c.first_name,
-	c.last_name
+    c.customer_id,
+    c.first_name,
+    c.last_name
 HAVING COUNT(*) > 25
 ORDER BY total_payments DESC;
 
---Customers whose average payment exceeds 4
-SELECT 
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	ROUND(AVG(p.amount), 2) AS avg_payment	
+-- 4.3 Customers whose average payment is above 4
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    ROUND(AVG(p.amount), 2) AS avg_payment
 FROM payment AS p
-JOIN customer AS c	
-	ON p.customer_id = c.customer_id		
+JOIN customer AS c
+    ON p.customer_id = c.customer_id
 GROUP BY
-	p.customer_id,	
-	c.first_name,
-	c.last_name
+    c.customer_id,
+    c.first_name,
+    c.last_name
 HAVING AVG(p.amount) > 4
 ORDER BY avg_payment DESC;
 
---Ratings with more than 200 movies
-SELECT 
-	rating, 
-	COUNT(*) AS total_films	
+-- 4.4 Ratings with more than 200 films
+SELECT
+    rating,
+    COUNT(*) AS total_films
 FROM film
 GROUP BY rating
 HAVING COUNT(*) > 200
 ORDER BY total_films DESC;
 
---Ratings with average rental rate above 3
-SELECT 
-	rating, 
-	ROUND(AVG(rental_rate), 2) AS avg_rental_rate
+-- 4.5 Ratings with an average rental rate above 3
+SELECT
+    rating,
+    ROUND(AVG(rental_rate), 2) AS avg_rental_rate
 FROM film
 GROUP BY rating
 HAVING AVG(rental_rate) > 3
 ORDER BY avg_rental_rate DESC;
 
---Which films are rented most frequently?
-SELECT 
-	f.title, 
-	COUNT(r.rental_id) AS rental_count	
-FROM rental AS r
-JOIN inventory AS i 
-	ON r.inventory_id = i.inventory_id
-JOIN film AS f
-	ON i.film_id = f.film_id
-GROUP BY f.title
-ORDER BY rental_count DESC;
-
---Actors with the most films and their category of films (e.g., Action, Comedy, Drama)
-SELECT 
-	a.actor_id,
-	a.first_name,
-	a.last_name,
-	c.name AS category_name,
-	COUNT(f.film_id) AS total_films	
-FROM actor AS a
-JOIN film_actor AS fa	
-	ON a.actor_id = fa.actor_id
-JOIN film AS f	
-	ON fa.film_id = f.film_id
+-- 4.6 Categories with more than 60 films
+SELECT
+    c.name AS category_name,
+    COUNT(*) AS total_films
+FROM film AS f
 JOIN film_category AS fc
-	ON f.film_id = fc.film_id
+    ON f.film_id = fc.film_id
 JOIN category AS c
-	ON fc.category_id = c.category_id
-GROUP BY 
-	a.actor_id,
-	a.first_name,
-	a.last_name,
-	c.name
+    ON fc.category_id = c.category_id
+GROUP BY c.name
+HAVING COUNT(*) > 60
 ORDER BY total_films DESC;
 
 
---Which customers have never made a payment?
-SELECT 
-	c.customer_id, 
-	c.first_name,
-	c.last_name	
+/* =============================================================================
+   5. JOINS AND ANTI-JOINS
+   ============================================================================= */
+
+-- 5.1 Actors with the number of films they made in each category
+SELECT
+    a.actor_id,
+    a.first_name,
+    a.last_name,
+    c.name AS category_name,
+    COUNT(f.film_id) AS total_films
+FROM actor AS a
+JOIN film_actor AS fa
+    ON a.actor_id = fa.actor_id
+JOIN film AS f
+    ON fa.film_id = f.film_id
+JOIN film_category AS fc
+    ON f.film_id = fc.film_id
+JOIN category AS c
+    ON fc.category_id = c.category_id
+GROUP BY
+    a.actor_id,
+    a.first_name,
+    a.last_name,
+    c.name
+ORDER BY total_films DESC;
+
+-- 5.2 Customers who have never made a payment (LEFT JOIN + IS NULL)
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name
 FROM customer AS c
 LEFT JOIN payment AS p
-	ON c.customer_id = p.customer_id
+    ON c.customer_id = p.customer_id
 WHERE p.payment_id IS NULL
-ORDER BY c.last_name, c.first_name;	
+ORDER BY c.last_name, c.first_name;
 
---Subqueries
---Find customers who have spent more than the average payment amount
+
+/* =============================================================================
+   6. SUBQUERIES
+   ============================================================================= */
+
+-- 6.1 Customers who spent more than the average customer's total spending
 SELECT
-	p.customer_id, 
-	c.first_name,
-	c.last_name,
-	ROUND(SUM(p.amount), 2) AS total_spent	
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    ROUND(SUM(p.amount), 2) AS total_spent
 FROM payment AS p
 JOIN customer AS c
-	ON p.customer_id = c.customer_id
-GROUP BY p.customer_id, c.first_name, c.last_name
+    ON p.customer_id = c.customer_id
+GROUP BY
+    c.customer_id,
+    c.first_name,
+    c.last_name
 HAVING SUM(p.amount) > (
-	-- Subquery calculates the average of customer lifetime totals
-	SELECT AVG(customer_total) 
-	FROM (
-		SELECT SUM(amount) AS customer_total 
-		FROM payment 
-		GROUP BY customer_id
-	) AS sub
+    -- Average of all customer lifetime totals
+    SELECT AVG(customer_total)
+    FROM (
+        SELECT SUM(amount) AS customer_total
+        FROM payment
+        GROUP BY customer_id
+    ) AS sub
 )
 ORDER BY total_spent DESC;
 
---CASE Statements 
---Classify payments as: High (≥ 7), Low (< 7)
+
+/* =============================================================================
+   7. CASE STATEMENTS
+   ============================================================================= */
+
+-- 7.1 Payments grouped as High (>= 7) or Low (< 7)
 SELECT
     CASE
         WHEN amount >= 7 THEN 'High'
@@ -404,117 +383,189 @@ SELECT
 FROM payment
 GROUP BY payment_level;
 
---Classify payments as: High (≥ 7), Low (< 7)
+-- 7.2 Films labelled Long (>= 120 minutes) or Short (< 120 minutes)
 SELECT
-	payment_id,
-	amount,
-    	CASE
-        	WHEN amount >= 7 THEN 'High'
-        	ELSE 'Low'
-    	END AS payment_level
-FROM payment
-;
-
---Classify movies as: Long (≥ 120 minutes), Short (< 120 minutes)
-SELECT
-	film_id,
-	title,
-	length,
-		CASE
-			WHEN length >= 120 THEN 'Long'
-			ELSE 'Short'
-		END AS movie_watch_time
+    film_id,
+    title,
+    length,
+    CASE
+        WHEN length >= 120 THEN 'Long'
+        ELSE 'Short'
+    END AS movie_watch_time
 FROM film;
 
---Classify rental rates as: Premium (≥ 4), Standard (≥ 2), Budget (< 2)
+-- 7.3 Films labelled by rental rate: Premium (>= 4), Standard (>= 2), Budget (< 2)
 SELECT
-	film_id,
-	title,
-	rental_rate,
-		CASE
-			WHEN rental_rate >= 4 THEN 'Premium'
-			WHEN rental_rate >= 2 THEN 'Standard'
-			ELSE 'Budget'
-		END AS movie_category
+    film_id,
+    title,
+    rental_rate,
+    CASE
+        WHEN rental_rate >= 4 THEN 'Premium'
+        WHEN rental_rate >= 2 THEN 'Standard'
+        ELSE 'Budget'
+    END AS rental_tier
 FROM film;
 
---Classify customers based on total spending: VIP (≥ 170), Premium (≥ 130), Regular (< 130)
+-- 7.4 Customers labelled by total spending: VIP (>= 170), Premium (>= 130), Regular (< 130)
 SELECT
     c.customer_id,
-	c.first_name,
-	c.last_name,
-	COUNT(*) AS total_payments,
+    c.first_name,
+    c.last_name,
+    COUNT(*)      AS total_payments,
     SUM(p.amount) AS total_spent,
-   		CASE
-        	WHEN SUM(p.amount) >= 170 THEN 'VIP'
-        	WHEN SUM(p.amount) >= 130 THEN 'Premium'
-        	ELSE 'Regular'
-    	END AS customer_type
+    CASE
+        WHEN SUM(p.amount) >= 170 THEN 'VIP'
+        WHEN SUM(p.amount) >= 130 THEN 'Premium'
+        ELSE 'Regular'
+    END AS customer_type
 FROM customer AS c
-JOIN payment AS p 
-ON c.customer_id = p.customer_id
-GROUP BY 
-	c.customer_id, 
-	c.first_name, 
-	c.last_name
+JOIN payment AS p
+    ON c.customer_id = p.customer_id
+GROUP BY
+    c.customer_id,
+    c.first_name,
+    c.last_name
 ORDER BY total_spent DESC;
 
---Find the percentage of late returns for each movie genre	
-SELECT 
+-- 7.5 Late return percentage per genre
+SELECT
     c.name AS genre,
     COUNT(r.rental_id) AS total_rentals,
-    SUM(CASE WHEN EXTRACT(DAY FROM (r.return_date - r.rental_date)) > f.rental_duration THEN 1 ELSE 0 END) AS late_rentals,
+    SUM(CASE
+            WHEN EXTRACT(DAY FROM (r.return_date - r.rental_date)) > f.rental_duration THEN 1
+            ELSE 0
+        END) AS late_rentals,
     ROUND(
-        100.0 * SUM(CASE WHEN EXTRACT(DAY FROM (r.return_date - r.rental_date)) > f.rental_duration THEN 1 ELSE 0 END) 
+        100.0 * SUM(CASE
+                        WHEN EXTRACT(DAY FROM (r.return_date - r.rental_date)) > f.rental_duration THEN 1
+                        ELSE 0
+                    END)
         / COUNT(r.rental_id), 2
     ) AS late_return_rate_percentage
-FROM rental r
-JOIN inventory i ON r.inventory_id = i.inventory_id
-JOIN film f ON i.film_id = f.film_id
-JOIN film_category fc ON f.film_id = fc.film_id
-JOIN category c ON fc.category_id = c.category_id
-WHERE r.return_date IS NOT NULL  -- Exclude active rentals that haven't been returned yet
+FROM rental AS r
+JOIN inventory AS i
+    ON r.inventory_id = i.inventory_id
+JOIN film AS f
+    ON i.film_id = f.film_id
+JOIN film_category AS fc
+    ON f.film_id = fc.film_id
+JOIN category AS c
+    ON fc.category_id = c.category_id
+WHERE r.return_date IS NOT NULL   -- exclude rentals not yet returned
 GROUP BY c.name
 ORDER BY late_return_rate_percentage DESC;
 
---CTEs
---(Common Table Expressions) to find churned customers based on their last rental date 
 
+/* =============================================================================
+   8. CTEs (COMMON TABLE EXPRESSIONS)
+   ============================================================================= */
+
+-- 8.1 Simple CTE: films longer than 120 minutes
+WITH long_films AS (
+    SELECT
+        film_id,
+        title,
+        length
+    FROM film
+    WHERE length > 120
+)
+SELECT *
+FROM long_films
+ORDER BY length DESC;
+
+-- 8.2 Churned customers: no rental in the last 10, 20 and 30 days of the dataset
 WITH customer_latest_rental AS (
-    -- Find the last time each customer rented a movie
-    SELECT 
+    -- Last rental date for each customer
+    SELECT
         customer_id,
         MAX(rental_date) AS last_rental_date
     FROM rental
     GROUP BY customer_id
 ),
 anchor_date AS (
-    -- Find the latest rental date in the entire dataset
-    SELECT MAX(rental_date) AS max_date FROM rental
+    -- Latest rental date in the whole dataset
+    SELECT MAX(rental_date) AS max_date
+    FROM rental
 )
-SELECT 
+SELECT
     COUNT(CASE WHEN last_rental_date < max_date - INTERVAL '10 days' THEN 1 END) AS churned_10_days,
     COUNT(CASE WHEN last_rental_date < max_date - INTERVAL '20 days' THEN 1 END) AS churned_20_days,
     COUNT(CASE WHEN last_rental_date < max_date - INTERVAL '30 days' THEN 1 END) AS churned_30_days
 FROM customer_latest_rental, anchor_date;
 
---Classify payments into categories based on their total amount and count the number of customers in each category
-WITH categorized_payments AS (
-    SELECT 
-        payment_id,
-        SUM(amount) AS total_amount, 
-        CASE
-            WHEN SUM(amount) >= 7 THEN 'High Value'
-            WHEN SUM(amount) >= 4 THEN 'Medium Value'
-            ELSE 'Low Value'
-        END AS payment_category
-    FROM payment
-    GROUP BY payment_id
+-- 8.3 Customer rental behaviour: Frequent (> 35), Regular (>= 20), Occasional (< 20)
+WITH customer_rentals AS (
+    SELECT
+        customer_id,
+        COUNT(*) AS total_rentals
+    FROM rental
+    GROUP BY customer_id
 )
-SELECT 
-    payment_category,
-    COUNT(payment_id) AS customer_count
-FROM categorized_payments
-GROUP BY payment_category;
+SELECT
+    cr.customer_id,
+    c.first_name,
+    c.last_name,
+    cr.total_rentals,
+    CASE
+        WHEN cr.total_rentals > 35  THEN 'Frequent Renter'
+        WHEN cr.total_rentals >= 20 THEN 'Regular Renter'
+        ELSE 'Occasional Renter'
+    END AS rental_category
+FROM customer_rentals AS cr
+JOIN customer AS c
+    ON cr.customer_id = c.customer_id
+ORDER BY cr.total_rentals DESC;
+
+-- 8.4 Multiple CTEs: customers who spent more than 150
+WITH customer_spending AS (
+    SELECT
+        c.customer_id,
+        c.first_name,
+        c.last_name,
+        SUM(p.amount) AS total_spent
+    FROM customer AS c
+    JOIN payment AS p
+        ON c.customer_id = p.customer_id
+    GROUP BY
+        c.customer_id,
+        c.first_name,
+        c.last_name
+),
+high_value_customers AS (
+    SELECT *
+    FROM customer_spending
+    WHERE total_spent > 150
+)
+SELECT *
+FROM high_value_customers
+ORDER BY total_spent DESC;
 
 
+/* =============================================================================
+   9. MINI PROJECT: CUSTOMER SPENDING REPORT
+   Combines a CTE, a JOIN, CASE segmentation, ORDER BY and LIMIT.
+   Segments: VIP (> 150), Premium (>= 100), Regular (< 100)
+   ============================================================================= */
+
+WITH customer_spending AS (
+    SELECT
+        customer_id,
+        SUM(amount) AS total_spent
+    FROM payment
+    GROUP BY customer_id
+)
+SELECT
+    cs.customer_id,
+    c.first_name,
+    c.last_name,
+    cs.total_spent,
+    CASE
+        WHEN cs.total_spent > 150  THEN 'VIP'
+        WHEN cs.total_spent >= 100 THEN 'Premium'
+        ELSE 'Regular'
+    END AS customer_segment
+FROM customer_spending AS cs
+JOIN customer AS c
+    ON cs.customer_id = c.customer_id
+ORDER BY cs.total_spent DESC
+LIMIT 15;
