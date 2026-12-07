@@ -11,7 +11,10 @@
    6.  Subqueries
    7.  CASE Statements
    8.  CTEs (Common Table Expressions)
-   9.  Mini Project: Customer Spending Report
+   9.  Window Functions
+   10. Mini Projects
+       10.1 Customer Spending Report
+       10.2 Customer Spending Analysis (Window Functions)
    ============================================================================= */
 
 
@@ -542,7 +545,263 @@ ORDER BY total_spent DESC;
 
 
 /* =============================================================================
-   9. MINI PROJECT: CUSTOMER SPENDING REPORT
+   9. WINDOW FUNCTIONS
+   Unlike GROUP BY, window functions keep every row and add a calculated column.
+   ============================================================================= */
+
+/* ---- 9.1 Aggregate window functions: OVER() and PARTITION BY ---- */
+
+-- 9.1.1 Every payment next to the total of all payments
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    SUM(amount) OVER () AS overall_payments
+FROM payment;
+
+-- 9.1.2 Every payment next to that customer's total spending
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    SUM(amount) OVER (
+        PARTITION BY customer_id
+    ) AS total_spent
+FROM payment
+ORDER BY customer_id;
+
+
+/* ---- 9.2 Ranking functions ---- */
+
+-- 9.2.1 ROW_NUMBER(): the 20 highest individual payments, each with a unique rank
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    ROW_NUMBER() OVER (
+        ORDER BY amount DESC, payment_id ASC
+    ) AS payment_rank
+FROM payment
+ORDER BY payment_rank
+LIMIT 20;
+
+-- 9.2.2 RANK(): ties share a rank and the next rank is skipped (1, 1, 3)
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    RANK() OVER (
+        ORDER BY amount DESC
+    ) AS payment_rank
+FROM payment
+ORDER BY payment_rank;
+
+-- 9.2.3 DENSE_RANK(): ties share a rank and no rank is skipped (1, 1, 2)
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    DENSE_RANK() OVER (
+        ORDER BY amount DESC
+    ) AS payment_rank
+FROM payment
+ORDER BY payment_rank;
+
+-- 9.2.4 ROW_NUMBER() with PARTITION BY: each customer's payments ranked from highest to lowest
+SELECT
+    p.customer_id,
+    c.first_name,
+    c.last_name,
+    p.payment_id,
+    p.amount,
+    ROW_NUMBER() OVER (
+        PARTITION BY p.customer_id
+        ORDER BY p.amount DESC, p.payment_id ASC
+    ) AS customer_payment_rank
+FROM payment AS p
+JOIN customer AS c
+    ON p.customer_id = c.customer_id
+ORDER BY p.customer_id, customer_payment_rank;
+
+-- 9.2.5 DENSE_RANK() with PARTITION BY, shown beside the customer's total spending
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    SUM(amount) OVER (
+        PARTITION BY customer_id
+    ) AS customer_total_spent,
+    DENSE_RANK() OVER (
+        PARTITION BY customer_id
+        ORDER BY amount DESC, payment_id
+    ) AS payment_rank
+FROM payment
+ORDER BY customer_id, payment_rank;
+
+
+/* ---- 9.3 Value functions: LAG, FIRST_VALUE, LAST_VALUE ---- */
+
+-- 9.3.1 LAG(): compare each payment with the customer's previous payment
+WITH payment_history AS (
+    SELECT
+        payment_id,
+        customer_id,
+        payment_date,
+        amount,
+        LAG(amount) OVER (
+            PARTITION BY customer_id
+            ORDER BY payment_date, payment_id
+        ) AS previous_payment
+    FROM payment
+)
+SELECT
+    payment_id,
+    customer_id,
+    payment_date,
+    amount,
+    previous_payment,
+    amount - previous_payment AS payment_difference
+FROM payment_history;
+
+-- 9.3.2 FIRST_VALUE(): each customer's highest payment next to every payment
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    FIRST_VALUE(amount) OVER (
+        PARTITION BY customer_id
+        ORDER BY amount DESC
+    ) AS highest_payment
+FROM payment;
+
+-- 9.3.3 LAST_VALUE(): each customer's lowest payment next to every payment
+-- The frame must run to UNBOUNDED FOLLOWING, otherwise LAST_VALUE returns the current row
+SELECT
+    payment_id,
+    customer_id,
+    amount,
+    LAST_VALUE(amount) OVER (
+        PARTITION BY customer_id
+        ORDER BY amount DESC
+        ROWS BETWEEN UNBOUNDED PRECEDING
+                 AND UNBOUNDED FOLLOWING
+    ) AS lowest_payment
+FROM payment;
+
+
+/* ---- 9.4 Running totals ---- */
+
+-- 9.4.1 Cumulative spending per customer over time
+SELECT
+    payment_id,
+    customer_id,
+    payment_date,
+    amount,
+    SUM(amount) OVER (
+        PARTITION BY customer_id
+        ORDER BY payment_date, payment_id
+        ROWS BETWEEN UNBOUNDED PRECEDING
+                 AND CURRENT ROW
+    ) AS running_total
+FROM payment;
+
+
+/* ---- 9.5 Distribution functions: NTILE, PERCENT_RANK, CUME_DIST ---- */
+
+-- 9.5.1 NTILE(4): split customers into spending quartiles (1 = top spenders)
+WITH customer_spending AS (
+    SELECT
+        customer_id,
+        SUM(amount) AS total_spent
+    FROM payment
+    GROUP BY customer_id
+)
+SELECT
+    customer_id,
+    total_spent,
+    NTILE(4) OVER (
+        ORDER BY total_spent DESC
+    ) AS spending_quartile
+FROM customer_spending;
+
+-- 9.5.2 PERCENT_RANK(): relative position of each customer by spending, as a percentage
+WITH customer_spending AS (
+    SELECT
+        customer_id,
+        SUM(amount) AS total_spent
+    FROM payment
+    GROUP BY customer_id
+)
+SELECT
+    customer_id,
+    total_spent,
+    ROUND((PERCENT_RANK() OVER (
+        ORDER BY total_spent DESC
+    ) * 100)::numeric, 2) AS percentage_rank
+FROM customer_spending
+ORDER BY total_spent DESC;
+
+-- 9.5.3 CUME_DIST(): share of customers who spent this much or more
+WITH customer_spending AS (
+    SELECT
+        customer_id,
+        SUM(amount) AS total_spent
+    FROM payment
+    GROUP BY customer_id
+)
+SELECT
+    customer_id,
+    total_spent,
+    ROUND((CUME_DIST() OVER (
+        ORDER BY total_spent DESC
+    ))::numeric, 2) AS cumulative_distribution
+FROM customer_spending
+ORDER BY total_spent DESC;
+
+
+/* ---- 9.6 Combining several window functions with a CTE ---- */
+
+-- 9.6.1 Rank, quartile and top spend in one result
+WITH customer_analysis AS (
+    SELECT
+        c.customer_id,
+        c.first_name,
+        c.last_name,
+        SUM(p.amount) AS total_spent,
+        MAX(p.amount) AS highest_payment
+    FROM customer AS c
+    JOIN payment AS p
+        ON c.customer_id = p.customer_id
+    GROUP BY
+        c.customer_id,
+        c.first_name,
+        c.last_name
+)
+SELECT
+    customer_id,
+    first_name,
+    last_name,
+    total_spent,
+    highest_payment,
+    RANK() OVER (
+        ORDER BY total_spent DESC
+    ) AS spending_rank,
+    NTILE(4) OVER (
+        ORDER BY total_spent DESC
+    ) AS spending_quartile,
+    FIRST_VALUE(total_spent) OVER (
+        ORDER BY total_spent DESC
+    ) AS highest_customer_spending
+FROM customer_analysis
+ORDER BY total_spent DESC;
+
+
+/* =============================================================================
+   10. MINI PROJECTS
+   ============================================================================= */
+
+/* =============================================================================
+   10.1 MINI PROJECT 1: CUSTOMER SPENDING REPORT
    Combines a CTE, a JOIN, CASE segmentation, ORDER BY and LIMIT.
    Segments: VIP (> 150), Premium (>= 100), Regular (< 100)
    ============================================================================= */
@@ -569,3 +828,54 @@ JOIN customer AS c
     ON cs.customer_id = c.customer_id
 ORDER BY cs.total_spent DESC
 LIMIT 15;
+
+
+/* =============================================================================
+   10.2 MINI PROJECT 2: CUSTOMER SPENDING ANALYSIS (WINDOW FUNCTIONS)
+   Combines a CTE, a JOIN, aggregates, ranking, quartiles, percent rank and CASE.
+   Segments: VIP (> 150), Premium (>= 100), Regular (< 100)
+   ============================================================================= */
+
+WITH customer_spending AS (
+    SELECT
+        c.customer_id,
+        c.first_name,
+        c.last_name,
+        COUNT(p.payment_id)     AS total_payments,
+        SUM(p.amount)           AS total_spent,
+        ROUND(AVG(p.amount), 2) AS average_payment,
+        MIN(p.amount)           AS lowest_payment,
+        MAX(p.amount)           AS highest_payment
+    FROM payment AS p
+    JOIN customer AS c
+        ON p.customer_id = c.customer_id
+    GROUP BY
+        c.customer_id,
+        c.first_name,
+        c.last_name
+)
+SELECT
+    customer_id,
+    first_name,
+    last_name,
+    total_payments,
+    total_spent,
+    average_payment,
+    lowest_payment,
+    highest_payment,
+    RANK() OVER (
+        ORDER BY total_spent DESC
+    ) AS spending_rank,
+    NTILE(4) OVER (
+        ORDER BY total_spent DESC
+    ) AS spending_quartile,
+    ROUND((PERCENT_RANK() OVER (
+        ORDER BY total_spent DESC
+    ) * 100)::numeric, 2) AS percentage_ranking,
+    CASE
+        WHEN total_spent > 150  THEN 'VIP'
+        WHEN total_spent >= 100 THEN 'Premium'
+        ELSE 'Regular'
+    END AS customer_segment
+FROM customer_spending
+ORDER BY total_spent DESC;
