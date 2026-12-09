@@ -12,9 +12,12 @@
    7.  CASE Statements
    8.  CTEs (Common Table Expressions)
    9.  Window Functions
-   10. Mini Projects
-       10.1 Customer Spending Report
-       10.2 Customer Spending Analysis (Window Functions)
+   10. Conditional Aggregation (CASE and FILTER)
+   11. Date-Based Business Analysis
+   12. Mini Projects
+       12.1 Customer Spending Report
+       12.2 Customer Spending Analysis (Window Functions)
+       12.3 Monthly Business Performance Report
    ============================================================================= */
 
 
@@ -797,11 +800,119 @@ ORDER BY total_spent DESC;
 
 
 /* =============================================================================
-   10. MINI PROJECTS
+   10. CONDITIONAL AGGREGATION (CASE AND FILTER)
+   Split one aggregate into several, based on a condition.
+   ============================================================================= */
+
+-- 10.1 CASE inside aggregates: high-value (> 5) vs low-value (<= 5) payments, overall
+-- COUNT ignores NULLs, so a CASE with no ELSE counts only the matching rows
+SELECT
+    SUM(amount) AS total_revenue,
+    SUM(CASE WHEN amount > 5  THEN amount ELSE 0 END) AS high_value_revenue,
+    SUM(CASE WHEN amount <= 5 THEN amount ELSE 0 END) AS low_value_revenue,
+    COUNT(CASE WHEN amount > 5  THEN 1 END)           AS high_value_payments,
+    COUNT(CASE WHEN amount <= 5 THEN 1 END)           AS low_value_payments
+FROM payment;
+
+-- 10.2 PostgreSQL FILTER clause: the same split per customer, with percentages
+-- FILTER is a shorter PostgreSQL alternative to CASE inside an aggregate
+SELECT
+    customer_id,
+    COUNT(*)                                    AS total_payments,
+    SUM(amount)                                 AS total_revenue,
+    SUM(amount) FILTER (WHERE amount > 5)       AS high_value_revenue,
+    SUM(amount) FILTER (WHERE amount <= 5)      AS low_value_revenue,
+    COUNT(*)    FILTER (WHERE amount > 5)       AS high_value_payments,
+    COUNT(*)    FILTER (WHERE amount <= 5)      AS low_value_payments,
+    ROUND(
+        COUNT(*) FILTER (WHERE amount > 5)::numeric
+        / NULLIF(COUNT(*), 0) * 100, 2
+    ) AS high_value_percentage,
+    ROUND(
+        COUNT(*) FILTER (WHERE amount <= 5)::numeric
+        / NULLIF(COUNT(*), 0) * 100, 2
+    ) AS low_value_percentage
+FROM payment
+GROUP BY customer_id
+ORDER BY total_revenue DESC;
+
+
+/* =============================================================================
+   11. DATE-BASED BUSINESS ANALYSIS
+   DATE_TRUNC('unit', column) rounds a date down to the start of the month, day, etc.
+   ============================================================================= */
+
+-- 11.1 Monthly revenue analysis
+SELECT
+    DATE_TRUNC('month', payment_date)::date AS payment_month,
+    COUNT(*)                AS total_transactions,
+    SUM(amount)             AS total_revenue,
+    ROUND(AVG(amount), 2)   AS average_payment,
+    MAX(amount)             AS highest_payment,
+    MIN(amount)             AS lowest_payment
+FROM payment
+GROUP BY DATE_TRUNC('month', payment_date)
+ORDER BY payment_month;
+
+-- 11.2 Month-over-month revenue comparison (difference and % growth)
+WITH monthly_revenue AS (
+    SELECT
+        DATE_TRUNC('month', payment_date)::date AS payment_month,
+        SUM(amount) AS total_revenue
+    FROM payment
+    GROUP BY DATE_TRUNC('month', payment_date)
+),
+revenue_comparison AS (
+    SELECT
+        payment_month,
+        total_revenue,
+        LAG(total_revenue) OVER (
+            ORDER BY payment_month
+        ) AS previous_month_revenue
+    FROM monthly_revenue
+)
+SELECT
+    payment_month,
+    total_revenue,
+    previous_month_revenue,
+    total_revenue - previous_month_revenue AS revenue_difference,
+    ROUND(
+        (total_revenue - previous_month_revenue)
+        / NULLIF(previous_month_revenue, 0) * 100, 2
+    ) AS mom_growth_percentage
+FROM revenue_comparison
+ORDER BY payment_month;
+
+-- 11.3 Seven-day rolling average of daily revenue
+WITH daily_revenue AS (
+    SELECT
+        DATE_TRUNC('day', payment_date)::date AS payment_day,
+        COUNT(*)    AS daily_transactions,
+        SUM(amount) AS total_revenue
+    FROM payment
+    GROUP BY DATE_TRUNC('day', payment_date)
+)
+SELECT
+    payment_day,
+    daily_transactions,
+    total_revenue,
+    ROUND(
+        AVG(total_revenue) OVER (
+            ORDER BY payment_day
+            ROWS BETWEEN 6 PRECEDING
+                     AND CURRENT ROW
+        ), 2
+    ) AS seven_day_rolling_average
+FROM daily_revenue
+ORDER BY payment_day;
+
+
+/* =============================================================================
+   12. MINI PROJECTS
    ============================================================================= */
 
 /* =============================================================================
-   10.1 MINI PROJECT 1: CUSTOMER SPENDING REPORT
+   12.1 MINI PROJECT 1: CUSTOMER SPENDING REPORT
    Combines a CTE, a JOIN, CASE segmentation, ORDER BY and LIMIT.
    Segments: VIP (> 150), Premium (>= 100), Regular (< 100)
    ============================================================================= */
@@ -831,7 +942,7 @@ LIMIT 15;
 
 
 /* =============================================================================
-   10.2 MINI PROJECT 2: CUSTOMER SPENDING ANALYSIS (WINDOW FUNCTIONS)
+   12.2 MINI PROJECT 2: CUSTOMER SPENDING ANALYSIS (WINDOW FUNCTIONS)
    Combines a CTE, a JOIN, aggregates, ranking, quartiles, percent rank and CASE.
    Segments: VIP (> 150), Premium (>= 100), Regular (< 100)
    ============================================================================= */
@@ -879,3 +990,49 @@ SELECT
     END AS customer_segment
 FROM customer_spending
 ORDER BY total_spent DESC;
+
+
+/* =============================================================================
+   12.3 MINI PROJECT 3: MONTHLY BUSINESS PERFORMANCE REPORT
+   Combines DATE_TRUNC, FILTER, LAG, NULLIF and a multi-step CTE.
+   High value = payment above 5, low value = payment of 5 or less.
+   ============================================================================= */
+
+WITH monthly_performance AS (
+    SELECT
+        DATE_TRUNC('month', payment_date)::date AS payment_month,
+        COUNT(payment_id)                       AS total_transactions,
+        SUM(amount)                             AS total_revenue,
+        ROUND(AVG(amount), 2)                   AS average_payment,
+        COUNT(*)    FILTER (WHERE amount > 5)   AS high_value_transactions,
+        SUM(amount) FILTER (WHERE amount > 5)   AS high_value_revenue,
+        COUNT(*)    FILTER (WHERE amount <= 5)  AS low_value_transactions,
+        SUM(amount) FILTER (WHERE amount <= 5)  AS low_value_revenue
+    FROM payment
+    GROUP BY DATE_TRUNC('month', payment_date)
+),
+with_previous AS (
+    SELECT
+        *,
+        LAG(total_revenue) OVER (
+            ORDER BY payment_month
+        ) AS previous_month_revenue
+    FROM monthly_performance
+)
+SELECT
+    payment_month,
+    total_revenue,
+    total_transactions,
+    average_payment,
+    high_value_transactions,
+    high_value_revenue,
+    low_value_transactions,
+    low_value_revenue,
+    previous_month_revenue,
+    total_revenue - previous_month_revenue AS revenue_difference,
+    ROUND(
+        (total_revenue - previous_month_revenue)
+        / NULLIF(previous_month_revenue, 0) * 100, 2
+    ) AS mom_growth_percentage
+FROM with_previous
+ORDER BY payment_month;
